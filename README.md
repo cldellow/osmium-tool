@@ -7,7 +7,7 @@
 > A static build for Linux x86-64. It needs nothing installed:
 >
 > ```bash
-> curl -fLO https://chat-maps-r2.cldellow.com/site/tools/osmium-skip-blobs-1/osmium
+> curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium
 > ```
 >
 > ```bash
@@ -20,7 +20,10 @@
 >
 > Keep the file named `osmium`: it reads its own name to decide which command to run.
 >
+> GitHub Actions builds it (`.github/workflows/release.yml`) and publishes it as the [`latest` release](https://github.com/cldellow/osmium-tool/releases/tag/latest), with an `osmium.sha256` beside it. That happens on every push to master. Each build uses the master branch of the libosmium fork at that time; the release notes give both commits. After a change to the libosmium fork alone, run the Release workflow by hand (Actions, Release, Run workflow) to pick it up.
+>
 > To build it yourself, check out the libosmium fork next to this repository (as `../libosmium`) and run `./build-static.sh`. The script lists the packages it needs.
+
 # Osmium Command Line Tool
 
 A multipurpose command line tool for working with OpenStreetMap data based on
