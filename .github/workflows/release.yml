@@ -1,0 +1,54 @@
+# Builds a static Linux x86-64 osmium (build-static.sh, against
+# cldellow/libosmium master) and publishes it as the "latest" release:
+#
+#   curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium
+#
+# Runs on every push to master, and by hand (Actions > Release > Run
+# workflow) after a change to the libosmium fork.
+
+name: Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  static-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: osmium-tool
+      - uses: actions/checkout@v4
+        with:
+          repository: cldellow/libosmium
+          path: libosmium
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cmake ninja-build libboost-program-options-dev \
+            libprotozero-dev nlohmann-json3-dev zlib1g-dev libbz2-dev libexpat1-dev \
+            liblz4-dev libdeflate-dev
+      - name: Build
+        run: osmium-tool/build-static.sh
+      - name: Check
+        run: |
+          file osmium-tool/osmium | grep -q 'statically linked'
+          osmium-tool/osmium --version
+          sha256sum osmium-tool/osmium | tee osmium.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          LIB=$(git -C libosmium rev-parse --short HEAD)
+          TOOL=$(git -C osmium-tool rev-parse --short HEAD)
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest osmium-tool/osmium osmium.sha256 \
+            --target "$GITHUB_SHA" --title "osmium (static Linux x86-64)" \
+            --notes "osmium-tool $TOOL with libosmium $LIB (cldellow forks). Download: curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium && chmod +x osmium"
