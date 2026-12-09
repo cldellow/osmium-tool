@@ -28,6 +28,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <osmium/index/relations_map.hpp>
 #include <osmium/io/header.hpp>
 #include <osmium/io/reader.hpp>
+#include <osmium/io/untagged_nodes_filter.hpp>
 #include <osmium/io/writer.hpp>
 #include <osmium/memory/buffer.hpp>
 #include <osmium/osm.hpp>
@@ -374,7 +375,20 @@ bool CommandTagsFilter::run() {
     }
 
     m_vout << "Opening input file...\n";
-    osmium::io::Reader reader{m_input_file, get_needed_types()};
+
+    // A node without tags never matches a tag filter, so (unless the match
+    // is inverted) one is only copied if it was found to be needed above.
+    // Tell the reader, so it can leave the others out without building them.
+    osmium::io::untagged_nodes_filter untagged_nodes;
+    if (!m_invert_match) {
+        untagged_nodes = osmium::io::untagged_nodes_filter{[this](osmium::object_id_type id) {
+            const auto uid = static_cast<osmium::unsigned_object_id_type>(id < 0 ? -id : id);
+            return m_matching_ids(osmium::item_type::node).get(uid) ||
+                   m_referenced_ids(osmium::item_type::node).get(uid);
+        }};
+    }
+
+    osmium::io::Reader reader{m_input_file, get_needed_types(), untagged_nodes};
     osmium::io::Header header{reader.header()};
     setup_header(header);
     writer.set_header(header);

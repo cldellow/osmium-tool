@@ -1,4 +1,26 @@
 
+
+> **This fork** is built against [a libosmium fork](https://github.com/cldellow/libosmium) with speed-ups for reading PBF files. `tags-filter` also tells the reader which untagged nodes it needs, so the rest are never built. On france.osm.pbf (5.1 GB, 4 cores), `osmium tags-filter` with referenced objects goes from 129 s to 32 s, with byte-identical output.
+>
+> ### A ready-made binary
+>
+> A static build for Linux x86-64. It needs nothing installed:
+>
+> ```bash
+> curl -fLO https://chat-maps-r2.cldellow.com/site/tools/osmium-skip-blobs-1/osmium
+> ```
+>
+> ```bash
+> chmod +x osmium
+> ```
+>
+> ```bash
+> ./osmium --version
+> ```
+>
+> Keep the file named `osmium`: it reads its own name to decide which command to run.
+>
+> To build it yourself, check out the libosmium fork next to this repository (as `../libosmium`) and run `./build-static.sh`. The script lists the packages it needs.
 # Osmium Command Line Tool
 
 A multipurpose command line tool for working with OpenStreetMap data based on

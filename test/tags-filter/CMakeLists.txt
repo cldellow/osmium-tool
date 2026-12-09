@@ -37,4 +37,23 @@ check_tags_filter(site-R     "-R" input-site.osm r/site=2 output-site-R.osm)
 check_tags_filter(site-R-all "-R" input-site.osm r/site output-site-R-all.osm)
 check_tags_filter(site-t     "-t" input-site.osm r/site output-site-t.osm)
 
+# The same with PBF input, which leaves out unneeded untagged nodes while reading.
+check_tags_filter(node-pbf "" input.osm.pbf n/amenity output-amenity.osm)
+check_tags_filter(node-R-pbf "-R" input.osm.pbf n/amenity output-amenity.osm)
+check_tags_filter(highway-R-pbf "-R" input.osm.pbf w/highway output-highway-R.osm)
+check_tags_filter(note-R-pbf "-R" input.osm.pbf note output-note-R.osm)
+check_tags_filter(note-iR-pbf "-i -R" input.osm.pbf note output-note-iR.osm)
+check_tags_filter(highway-pbf "" input.osm.pbf w/highway output-highway.osm)
+check_tags_filter(highway-i-pbf "-i" input.osm.pbf w/highway output-highway-i.osm)
+check_tags_filter(highway-n-i-pbf "-i" input-nodes.osm.pbf w/highway output-nodes-highway-i.osm)
+check_tags_filter(note-rel-pbf "" input.osm.pbf r/note output-note-rel.osm)
+check_tags_filter(highway-t-pbf "-t" input.osm.pbf w/highway output-highway-t.osm)
+check_tags_filter(highway-it-pbf "-i -t" input.osm.pbf w/highway output-highway-it.osm)
+check_tags_filter(note-rel-t-pbf "-t" input.osm.pbf r/note output-note-rel-t.osm)
+check_tags_filter(site-1-pbf "" input-site.osm.pbf r/site=1 output-site-1.osm)
+check_tags_filter(site-2-pbf "" input-site.osm.pbf r/site=2 output-site-2.osm)
+check_tags_filter(site-R-pbf "-R" input-site.osm.pbf r/site=2 output-site-R.osm)
+check_tags_filter(site-R-all-pbf "-R" input-site.osm.pbf r/site output-site-R-all.osm)
+check_tags_filter(site-t-pbf "-t" input-site.osm.pbf r/site output-site-t.osm)
+
 #-----------------------------------------------------------------------------

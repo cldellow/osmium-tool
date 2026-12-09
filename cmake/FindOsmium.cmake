@@ -33,6 +33,10 @@
 #      gdal       - include if you want to use any of the OGR functions
 #      lz4        - include support for LZ4 compression of PBF files
 #
+#    With 'pbf' (or 'io'), libdeflate is used to decompress PBF blocks if
+#    it is installed: it is faster than zlib at this. Set
+#    OSMIUM_WITHOUT_LIBDEFLATE to ON to use zlib anyway.
+#
 #    You can check for success with something like this:
 #
 #      if(NOT OSMIUM_FOUND)
@@ -122,16 +126,25 @@ if(Osmium_USE_PBF)
         add_definitions(-DOSMIUM_WITH_LZ4)
     endif()
 
+    if(NOT OSMIUM_WITHOUT_LIBDEFLATE)
+        find_package(LibDeflate QUIET)
+        if(LIBDEFLATE_FOUND)
+            add_definitions(-DOSMIUM_WITH_LIBDEFLATE)
+        endif()
+    endif()
+
     list(APPEND OSMIUM_EXTRA_FIND_VARS ZLIB_FOUND PROTOZERO_INCLUDE_DIR)
     if(ZLIB_FOUND AND PROTOZERO_FOUND)
         list(APPEND OSMIUM_PBF_LIBRARIES
             ${ZLIB_LIBRARIES}
             ${LZ4_LIBRARIES}
+            ${LIBDEFLATE_LIBRARIES}
             ${CMAKE_THREAD_LIBS_INIT}
         )
         list(APPEND OSMIUM_INCLUDE_DIRS
             ${ZLIB_INCLUDE_DIR}
             ${LZ4_INCLUDE_DIRS}
+            ${LIBDEFLATE_INCLUDE_DIRS}
             ${PROTOZERO_INCLUDE_DIR}
         )
     else()
