@@ -30,6 +30,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <osmium/osm.hpp>
 
 #include <array>
+#include <iterator>
 #include <cstdio>
 #include <string>
 
@@ -198,27 +199,27 @@ void ExportFormatJSON::finish_feature(const osmium::OSMObject& object) {
 
 namespace {
 
-void append_coordinate(std::string* buffer, double coord) {
-    std::array<char, 20> tmp{};
-    auto n = std::snprintf(&*tmp.begin(), 20, "%.7f", coord);
-
-    // remove trailing zeros
-    while (n >= 2 && tmp[n - 1] == '0' && tmp[n - 2] != '.') {
-        --n;
+// Coordinates are stored as integers (degrees times 10^7), so write their
+// digits directly instead of going through a double and printf, which took
+// most of the time of a large export. Same text as "%.7f" with trailing
+// zeros removed: "10.0", "-1.5", "12.3456789".
+void append_coordinate(std::string* buffer, int32_t coord) {
+    osmium::detail::append_location_coordinate_to_string(std::back_inserter(*buffer), coord);
+    if (coord % osmium::detail::coordinate_precision == 0) {
+        *buffer += ".0";
     }
-
-    buffer->append(&*tmp.begin(), n);
 }
 
 } // anonymous namespace
 
 void ExportFormatJSON::create_coordinate(const osmium::Location& location) {
-    std::string buffer;
-    buffer.resize(20);
+    if (!location.valid()) {
+        throw osmium::invalid_location{"invalid location"};
+    }
     m_buffer += '[';
-    append_coordinate(&m_buffer, location.lon());
+    append_coordinate(&m_buffer, location.x());
     m_buffer += ',';
-    append_coordinate(&m_buffer, location.lat());
+    append_coordinate(&m_buffer, location.y());
     m_buffer += ']';
 }
 
