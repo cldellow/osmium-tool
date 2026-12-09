@@ -29,6 +29,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include "export/export_format_pg.hpp"
 #include "export/export_format_text.hpp"
 #include "export/export_handler.hpp"
+#include "export/parallel_multipolygon_manager.hpp"
 
 #include <osmium/area/assembler.hpp>
 #include <osmium/area/multipolygon_manager.hpp>
@@ -597,7 +598,7 @@ bool CommandExport::run() {
     }
 
     const osmium::area::Assembler::config_type assembler_config;
-    osmium::area::MultipolygonManager<osmium::area::Assembler> mp_manager{assembler_config};
+    ParallelMultipolygonManager<osmium::area::Assembler> mp_manager{assembler_config};
 
     m_vout << "First pass (of two) through input file (reading relations)...\n";
     osmium::relations::read_relations(m_input_file, mp_manager);
@@ -615,6 +616,8 @@ bool CommandExport::run() {
         osmium::apply(reader, check_order_handler, export_handler, mp_manager.handler([&export_handler](const osmium::memory::Buffer& buffer) {
             osmium::apply(buffer, export_handler);
         }));
+        mp_manager.drain();
+        mp_manager.flush_output();
         reader.close();
     } else {
         const auto& map_factory = osmium::index::MapFactory<osmium::unsigned_object_id_type, osmium::Location>::instance();
@@ -629,6 +632,8 @@ bool CommandExport::run() {
         osmium::apply(reader, check_order_handler, location_handler, export_handler, mp_manager.handler([&export_handler](const osmium::memory::Buffer& buffer) {
             osmium::apply(buffer, export_handler);
         }));
+        mp_manager.drain();
+        mp_manager.flush_output();
         reader.close();
         m_vout << "About "
                << show_mbytes(location_index_pos->used_memory() + location_index_neg->used_memory())

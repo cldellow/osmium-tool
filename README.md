@@ -2,6 +2,8 @@
 
 > **This fork** is built against [a libosmium fork](https://github.com/cldellow/libosmium) with speed-ups for reading PBF files. `tags-filter` also tells the reader which untagged nodes it needs, so the rest are never built. On france.osm.pbf (5.1 GB, 4 cores), `osmium tags-filter` with referenced objects goes from 129 s to 32 s, with byte-identical output.
 >
+> `osmium export` is faster too. Coordinates are written without printf, and multipolygons are assembled in a thread pool, with output in the same order as before. On France's boundaries (4 cores) it goes from 23.6 s to 8.3 s. On the planet's admin boundaries and places it goes from 7 min 12 s to 2 min 46 s. Both give byte-identical output, and peak memory is no higher.
+>
 > ### A ready-made binary
 >
 > A static build for Linux x86-64. It needs nothing installed:
