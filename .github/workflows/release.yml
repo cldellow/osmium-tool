@@ -1,16 +1,22 @@
-# Builds a static Linux x86-64 osmium (build-static.sh, against
-# cldellow/libosmium master) and publishes it as the "latest" release:
+# Builds static Linux osmium binaries (build-static.sh, against
+# cldellow/libosmium master), for x86-64 and arm64, and publishes them as the
+# "latest" release:
 #
-#   curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium
+#   curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium         (x86-64)
+#   curl -fLo osmium https://github.com/cldellow/osmium-tool/releases/latest/download/osmium-arm64
 #
-# Runs on every push to master, and by hand (Actions > Release > Run
-# workflow) after a change to the libosmium fork.
+# with their SHA-256 sums in osmium.sha256 and osmium-arm64.sha256. Runs on
+# every push to master, and by hand (Actions > Release > Run workflow) after
+# a change to the libosmium fork. Pull requests build both, without
+# publishing.
 
 name: Release
 
 on:
   push:
     branches: [master]
+  pull_request:
+    paths: [.github/workflows/release.yml, build-static.sh]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +24,16 @@ permissions:
 
 jobs:
   static-linux:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            asset: osmium
+            arch: x86-64
+          - runner: ubuntu-24.04-arm
+            asset: osmium-arm64
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -38,17 +53,42 @@ jobs:
         run: osmium-tool/build-static.sh
       - name: Check
         run: |
-          file osmium-tool/osmium | grep -q 'statically linked'
+          file osmium-tool/osmium | tee /dev/stderr | grep 'statically linked' | grep -q '${{ matrix.arch }}'
           osmium-tool/osmium --version
-          sha256sum osmium-tool/osmium | tee osmium.sha256
+          mkdir dist
+          cp osmium-tool/osmium dist/${{ matrix.asset }}
+          (cd dist && sha256sum ${{ matrix.asset }} | tee ${{ matrix.asset }}.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/
+
+  publish:
+    needs: static-linux
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: osmium-tool
+      - uses: actions/checkout@v4
+        with:
+          repository: cldellow/libosmium
+          path: libosmium
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          ls -l dist
           LIB=$(git -C libosmium rev-parse --short HEAD)
           TOOL=$(git -C osmium-tool rev-parse --short HEAD)
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest osmium-tool/osmium osmium.sha256 \
-            --target "$GITHUB_SHA" --title "osmium (static Linux x86-64)" \
-            --notes "osmium-tool $TOOL with libosmium $LIB (cldellow forks). Download: curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium && chmod +x osmium"
+          gh release create latest dist/osmium dist/osmium.sha256 dist/osmium-arm64 dist/osmium-arm64.sha256 \
+            --target "$GITHUB_SHA" --title "osmium (static Linux x86-64 and arm64)" \
+            --notes "osmium-tool $TOOL with libosmium $LIB (cldellow forks). Download: curl -fLO https://github.com/cldellow/osmium-tool/releases/latest/download/osmium && chmod +x osmium (x86-64), or osmium-arm64 for arm64."
