@@ -1,0 +1,147 @@
+# Times stock osmium against this fork on whole PBF files, on GitHub's arm64
+# runners: Actions > Benchmark > Run workflow.
+#
+# stock is osmcode/osmium-tool and osmcode/libosmium at the release tags
+# given; fork is this repository (the branch the workflow is run from) with
+# cldellow/libosmium at the ref given (master, or a branch to try out). Both
+# are built the same way (Release, linked dynamically), so the difference is
+# the code. Each file is timed on its own runner, every build running every
+# command in turn, best of the rounds (benchmark/run.sh). The run's summary
+# has the table (benchmark/report.py); the raw CSVs are in its artifacts.
+# A pull request that changes the benchmark times France once, as a check.
+
+name: Benchmark
+
+on:
+  pull_request:
+    paths: [benchmark/**, .github/workflows/benchmark.yml]
+  workflow_dispatch:
+    inputs:
+      pbfs:
+        description: Files, from public.hikeratlas.com/pbfs/raw/<name>.osm.pbf, comma-separated
+        default: france,canada,us
+      rounds:
+        description: Rounds (each build runs each command once a round; the best counts)
+        default: "2"
+      libosmium_ref:
+        description: The fork's libosmium (cldellow/libosmium branch, tag or commit)
+        default: master
+      stock_osmium_tool:
+        description: Stock osmium-tool (osmcode/osmium-tool tag)
+        default: v1.19.1
+      stock_libosmium:
+        description: Stock libosmium (osmcode/libosmium tag)
+        default: v2.23.1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        build: [stock, fork]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.build == 'stock' && 'osmcode/osmium-tool' || github.repository }}
+          ref: ${{ matrix.build == 'stock' && (inputs.stock_osmium_tool || 'v1.19.1') || github.sha }}
+          path: osmium-tool
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.build == 'stock' && 'osmcode/libosmium' || 'cldellow/libosmium' }}
+          ref: ${{ matrix.build == 'stock' && (inputs.stock_libosmium || 'v2.23.1') || (inputs.libosmium_ref || 'master') }}
+          path: libosmium
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cmake ninja-build libboost-program-options-dev \
+            libprotozero-dev nlohmann-json3-dev zlib1g-dev libbz2-dev libexpat1-dev \
+            liblz4-dev libdeflate-dev
+      - name: Build
+        run: |
+          cmake -S osmium-tool -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+            -DOSMIUM_INCLUDE_DIR="$PWD/libosmium/include"
+          cmake --build build --target osmium
+          mkdir -p dist/${{ matrix.build }}
+          cp build/src/osmium dist/${{ matrix.build }}/osmium
+          dist/${{ matrix.build }}/osmium --version | tee dist/${{ matrix.build }}/version.txt
+          echo "osmium-tool $(git -C osmium-tool rev-parse --short HEAD), libosmium $(git -C libosmium rev-parse --short HEAD)" \
+            | tee -a dist/${{ matrix.build }}/version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osmium-${{ matrix.build }}
+          path: dist/
+
+  files:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.list.outputs.list }}
+    steps:
+      - id: list
+        env:
+          PBFS: ${{ inputs.pbfs || 'france' }}
+        run: echo "list=$(jq -cn --arg s "$PBFS" '$s | split(",") | map(gsub("\\s"; "")) | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
+  bench:
+    needs: [build, files]
+    strategy:
+      fail-fast: false
+      matrix:
+        pbf: ${{ fromJSON(needs.files.outputs.list) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: osmium-*
+          path: dist
+          merge-multiple: true
+      - name: Install GNU time, and the libraries osmium links to
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq time libboost-program-options-dev zlib1g-dev libbz2-dev libexpat1-dev liblz4-dev libdeflate-dev
+      - name: Download ${{ matrix.pbf }}
+        run: |
+          df -h "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/${{ matrix.pbf }}.osm.pbf" "https://public.hikeratlas.com/pbfs/raw/${{ matrix.pbf }}.osm.pbf"
+          ls -l "$RUNNER_TEMP/${{ matrix.pbf }}.osm.pbf"
+      - name: Time
+        run: |
+          chmod +x dist/*/osmium
+          cat dist/*/version.txt
+          benchmark/run.sh "$RUNNER_TEMP/${{ matrix.pbf }}.osm.pbf" "${{ inputs.rounds || 1 }}" results \
+            stock=dist/stock/osmium fork=dist/fork/osmium
+          benchmark/report.py results >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.pbf }}
+          path: results/*.csv
+
+  report:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: osmium-*
+          path: dist
+          merge-multiple: true
+      - name: Summary
+        run: |
+          {
+            echo "## stock vs fork, arm64 (best of ${{ inputs.rounds || 1 }} rounds)"
+            echo
+            for b in stock fork; do echo "- **$b**: $(tail -1 dist/$b/version.txt)"; done
+            echo
+            benchmark/report.py results/*/
+          } | tee -a "$GITHUB_STEP_SUMMARY"
