@@ -156,3 +156,54 @@ void ExportHandler::area(const osmium::Area& area) {
     }
 }
 
+void ExportHandler::prepare_areas(const osmium::memory::Buffer& buffer, std::vector<PreparedArea>& out) const {
+    if (!m_geometry_types.polygon) {
+        return;
+    }
+
+    for (const auto& area : buffer.select<osmium::Area>()) {
+        if (area.from_way() && !is_area(area.tags())) {
+            continue;
+        }
+
+        PreparedArea prepared;
+        prepared.id = area.id();
+        try {
+            const auto rings = area.num_rings();
+            if (rings.first == 0 && rings.second == 0) {
+                throw osmium::geometry_error{"Could not build area geometry"};
+            }
+            if (!m_handler->prepare_area(area, prepared.text)) {
+                continue;
+            }
+        } catch (const osmium::geometry_error& e) {
+            prepared.text.clear();
+            prepared.error = e.what();
+        } catch (const osmium::invalid_location& e) {
+            prepared.text.clear();
+            prepared.error = e.what();
+            prepared.invalid_location = true;
+        }
+        out.push_back(std::move(prepared));
+    }
+}
+
+void ExportHandler::write_prepared_areas(const std::vector<PreparedArea>& areas) {
+    for (const auto& prepared : areas) {
+        if (prepared.error.empty()) {
+            m_handler->write_prepared_area(prepared.id, prepared.text);
+            continue;
+        }
+        // show_error() rethrows the error being handled if it should stop.
+        try {
+            if (prepared.invalid_location) {
+                throw osmium::invalid_location{prepared.error};
+            }
+            throw osmium::geometry_error{prepared.error};
+        } catch (const osmium::geometry_error& e) {
+            show_error(e);
+        } catch (const osmium::invalid_location& e) {
+            show_error(e);
+        }
+    }
+}

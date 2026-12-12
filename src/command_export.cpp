@@ -610,6 +610,7 @@ bool CommandExport::run() {
 
     ExportHandler export_handler{std::move(handler), m_linear_ruleset, m_area_ruleset, m_geometry_types, m_show_errors, m_stop_on_error};
     osmium::handler::CheckOrder check_order_handler;
+    mp_manager.write_areas_to(export_handler);
 
     if (m_index_type_name == "none") {
         osmium::io::ReaderWithProgressBar reader{display_progress(), m_input_file};

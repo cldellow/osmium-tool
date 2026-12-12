@@ -23,6 +23,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 */
 
+#include "export_handler.hpp"
+
 #include <cassert>
 #include <osmium/area/stats.hpp>
 #include <osmium/memory/buffer.hpp>
@@ -56,6 +58,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
  * nodes and ways around them than with MultipolygonManager, but the same
  * input always gives the same output.
  *
+ * With write_areas_to(), the pool also turns each area into its feature's
+ * text, and the features are written as their results are taken back.
+ *
  * Call drain() after the second pass, before the final flush_output(), to
  * take back the remaining results.
  */
@@ -67,6 +72,7 @@ class ParallelMultipolygonManager : public osmium::relations::RelationsManager<P
     struct result {
         osmium::memory::Buffer buffer;
         osmium::area::area_stats stats;
+        std::vector<PreparedArea> prepared;
     };
 
     // Assembles the area of the relation (first item) from its member ways
@@ -75,16 +81,18 @@ class ParallelMultipolygonManager : public osmium::relations::RelationsManager<P
 
         osmium::memory::Buffer m_input;
         const assembler_config_type* m_config;
+        const ExportHandler* m_writer;
 
     public:
 
-        assemble_task(osmium::memory::Buffer&& input, const assembler_config_type& config) :
+        assemble_task(osmium::memory::Buffer&& input, const assembler_config_type& config, const ExportHandler* writer) :
             m_input(std::move(input)),
-            m_config(&config) {
+            m_config(&config),
+            m_writer(writer) {
         }
 
         result operator()() {
-            result r{osmium::memory::Buffer{1024, osmium::memory::Buffer::auto_grow::yes}, {}};
+            result r{osmium::memory::Buffer{1024, osmium::memory::Buffer::auto_grow::yes}, {}, {}};
             auto it = m_input.begin();
             try {
                 TAssembler assembler{*m_config};
@@ -102,6 +110,10 @@ class ParallelMultipolygonManager : public osmium::relations::RelationsManager<P
             } catch (const osmium::invalid_location&) {
                 // ignored, as in MultipolygonManager
             }
+            if (m_writer != nullptr) {
+                m_writer->prepare_areas(r.buffer, r.prepared);
+                r.buffer = osmium::memory::Buffer{};
+            }
             return r;
         }
 
@@ -113,17 +125,22 @@ class ParallelMultipolygonManager : public osmium::relations::RelationsManager<P
     osmium::thread::Pool& m_pool;
     std::size_t m_max_pending;
     std::deque<std::future<result>> m_pending;
+    ExportHandler* m_writer = nullptr;
 
     void take_oldest() {
         result r = m_pending.front().get();
         m_pending.pop_front();
-        this->buffer().add_buffer(r.buffer);
-        this->buffer().commit();
+        if (m_writer != nullptr) {
+            m_writer->write_prepared_areas(r.prepared);
+        } else {
+            this->buffer().add_buffer(r.buffer);
+            this->buffer().commit();
+        }
         m_stats += r.stats;
     }
 
     void submit(osmium::memory::Buffer&& input) {
-        m_pending.push_back(m_pool.submit(assemble_task{std::move(input), m_assembler_config}));
+        m_pending.push_back(m_pool.submit(assemble_task{std::move(input), m_assembler_config, m_writer}));
         while (m_pending.size() > m_max_pending) {
             take_oldest();
         }
@@ -161,6 +178,16 @@ public:
 
     const osmium::area::area_stats& stats() const noexcept {
         return m_stats;
+    }
+
+    /**
+     * Have the pool also turn the areas into features of the handler's
+     * output format, if it supports that, and write them to the handler
+     * directly as they are taken back instead of adding them to the output
+     * buffer. Call before the second pass.
+     */
+    void write_areas_to(ExportHandler& handler) noexcept {
+        m_writer = handler.prepares_areas() ? &handler : nullptr;
     }
 
     /// Take back all results still being assembled, in order.
