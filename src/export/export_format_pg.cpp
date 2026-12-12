@@ -21,6 +21,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include "export_format_pg.hpp"
+#include "json_string.hpp"
 
 #include "../exception.hpp"
 #include "../util.hpp"
@@ -28,7 +29,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <osmium/io/detail/read_write.hpp>
 #include <osmium/io/detail/string_util.hpp>
 
-#include <nlohmann/json.hpp>
 
 #include <string>
 
@@ -157,15 +157,12 @@ void ExportFormatPg::add_attributes(const osmium::OSMObject& object) {
 
 bool ExportFormatPg::add_tags_json(const osmium::OSMObject& object) {
     std::string target{"{"};
-    nlohmann::json j;
 
     for (const auto& tag : object.tags()) {
         if (options().tags_filter(tag)) {
-            j = tag.key();
-            target += j.dump();
+            append_json_string(target, tag.key());
             target += ':';
-            j = tag.value();
-            target += j.dump();
+            append_json_string(target, tag.value());
             target += ',';
         }
     }

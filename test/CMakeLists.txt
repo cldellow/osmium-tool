@@ -14,6 +14,7 @@ include_directories(../include)
 set(ALL_UNIT_TESTS
     cat/test_setup.cpp
     diff/test_setup.cpp
+    export/test_unit.cpp
     extract/test_unit.cpp
     time-filter/test_setup.cpp
     util/test_unit.cpp
