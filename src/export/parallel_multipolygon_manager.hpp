@@ -92,7 +92,7 @@ class ParallelMultipolygonManager : public osmium::relations::RelationsManager<P
         }
 
         result operator()() {
-            result r{osmium::memory::Buffer{1024, osmium::memory::Buffer::auto_grow::yes}, {}};
+            result r{osmium::memory::Buffer{1024, osmium::memory::Buffer::auto_grow::yes}, {}, {}};
             auto it = m_input.begin();
             try {
                 TAssembler assembler{*m_config};
