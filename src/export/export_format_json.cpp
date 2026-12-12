@@ -21,6 +21,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 #include "export_format_json.hpp"
+#include "json_string.hpp"
 
 #include "../exception.hpp"
 #include "../util.hpp"
@@ -96,8 +97,7 @@ void ExportFormatJSON::start_feature(const std::string& prefix, osmium::object_i
 }
 
 void ExportFormatJSON::add_option(const std::string& name) {
-    const nlohmann::json j = name;
-    m_buffer += j.dump();
+    append_json_string(m_buffer, name);
     m_buffer += ':';
 }
 
@@ -137,8 +137,7 @@ void ExportFormatJSON::add_attributes(const osmium::OSMObject& object) {
 
     if (!options().user.empty()) {
         add_option(options().user);
-        const nlohmann::json j = object.user();
-        m_buffer += j.dump();
+        append_json_string(m_buffer, object.user());
         m_buffer += ',';
     }
 
@@ -170,13 +169,10 @@ void ExportFormatJSON::finish_feature(const osmium::OSMObject& object) {
 
     add_attributes(object);
 
-    nlohmann::json j;
     const bool has_tags = add_tags(object, [&](const osmium::Tag& tag) {
-        j = tag.key();
-        m_buffer += j.dump();
+        append_json_string(m_buffer, tag.key());
         m_buffer += ':';
-        j = tag.value();
-        m_buffer += j.dump();
+        append_json_string(m_buffer, tag.value());
         m_buffer += ',';
     });
 
