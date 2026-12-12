@@ -31,6 +31,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <osmium/util/verbose_output.hpp>
 
 #include <cstdint>
+#include <string>
 
 class ExportFormat {
 
@@ -63,13 +64,35 @@ public:
 
     virtual void area(const osmium::Area&) = 0;
 
+    /**
+     * Whether this format can write areas in two steps: prepare_area() in
+     * the thread pool, then write_prepared_area() in output order.
+     */
+    virtual bool prepares_areas() const noexcept {
+        return false;
+    }
+
+    /**
+     * Append to out the part of the area's feature that doesn't depend on
+     * its place in the output, and return whether the feature is written
+     * at all. Runs concurrently with everything else, so it may only read
+     * the options and settings.
+     */
+    virtual bool prepare_area(const osmium::Area& /*area*/, std::string& /*out*/) const {
+        return false;
+    }
+
+    /// Write a feature prepared by prepare_area().
+    virtual void write_prepared_area(osmium::object_id_type /*id*/, const std::string& /*text*/) {
+    }
+
     virtual void close() = 0;
 
     virtual void debug_output(osmium::VerboseOutput& /*out*/, const std::string& /*filename*/) {
     }
 
     template <typename TFunc>
-    bool add_tags(const osmium::OSMObject& object, TFunc&& func) {
+    bool add_tags(const osmium::OSMObject& object, TFunc&& func) const {
         bool has_tags = false;
 
         for (const auto& tag : object.tags()) {

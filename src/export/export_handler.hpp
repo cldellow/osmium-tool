@@ -28,6 +28,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <osmium/fwd.hpp>
 #include <osmium/handler.hpp>
+#include <osmium/memory/buffer.hpp>
 #include <osmium/io/writer_options.hpp>
 #include <osmium/osm/entity_bits.hpp>
 #include <osmium/tags/tags_filter.hpp>
@@ -36,6 +37,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+/// An area feature written in the thread pool, or the error it gave.
+struct PreparedArea {
+    osmium::object_id_type id = 0;
+    std::string text;
+    std::string error; // what() of the error, empty if none
+    bool invalid_location = false; // the error is an invalid_location, not a geometry_error
+};
 
 class ExportHandler : public osmium::handler::Handler {
 
@@ -69,6 +78,20 @@ public:
     void way(const osmium::Way& way);
 
     void area(const osmium::Area& area);
+
+    /// Whether prepare_areas() can be used with this output format.
+    bool prepares_areas() const noexcept {
+        return m_handler->prepares_areas();
+    }
+
+    /**
+     * Prepare the features of the areas in buffer, as area() would write
+     * them. Doesn't change anything, so it can run in the thread pool.
+     */
+    void prepare_areas(const osmium::memory::Buffer& buffer, std::vector<PreparedArea>& out) const;
+
+    /// Write areas prepared by prepare_areas(), or report their errors.
+    void write_prepared_areas(const std::vector<PreparedArea>& areas);
 
     void close() const {
         m_handler->close();

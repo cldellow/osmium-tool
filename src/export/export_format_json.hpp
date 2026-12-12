@@ -45,18 +45,20 @@ class ExportFormatJSON : public ExportFormat {
 
     void rollback_uncomitted();
 
-    void add_option(const std::string& name);
+    static void add_option(std::string& buf, const std::string& name);
 
     void start_feature(const std::string& prefix, osmium::object_id_type id);
-    void add_attributes(const osmium::OSMObject& object);
+    void add_attributes(std::string& buf, const osmium::OSMObject& object) const;
+    bool add_properties(std::string& buf, const osmium::OSMObject& object) const;
+    void commit_feature();
     void finish_feature(const osmium::OSMObject& object);
 
-    void create_coordinate(const osmium::Location& location);
-    void create_coordinate_list(const osmium::NodeRefList& nrl);
+    static void create_coordinate(std::string& buf, const osmium::Location& location);
+    static void create_coordinate_list(std::string& buf, const osmium::NodeRefList& nrl);
 
-    void create_point(const osmium::Node& node);
-    void create_linestring(const osmium::Way& way);
-    void create_multipolygon(const osmium::Area& area);
+    static void create_point(std::string& buf, const osmium::Node& node);
+    static void create_linestring(std::string& buf, const osmium::Way& way);
+    static void create_multipolygon(std::string& buf, const osmium::Area& area);
 
 public:
 
@@ -78,6 +80,14 @@ public:
     void way(const osmium::Way& way) override;
 
     void area(const osmium::Area& area) override;
+
+    bool prepares_areas() const noexcept override {
+        return true;
+    }
+
+    bool prepare_area(const osmium::Area& area, std::string& out) const override;
+
+    void write_prepared_area(osmium::object_id_type id, const std::string& text) override;
 
     void close() override;
 

@@ -96,100 +96,111 @@ void ExportFormatJSON::start_feature(const std::string& prefix, osmium::object_i
     }
 }
 
-void ExportFormatJSON::add_option(const std::string& name) {
-    append_json_string(m_buffer, name);
-    m_buffer += ':';
+void ExportFormatJSON::add_option(std::string& buf, const std::string& name) {
+    append_json_string(buf, name);
+    buf += ':';
 }
 
-void ExportFormatJSON::add_attributes(const osmium::OSMObject& object) {
+void ExportFormatJSON::add_attributes(std::string& buf, const osmium::OSMObject& object) const {
 
     if (!options().type.empty()) {
-        add_option(options().type);
-        m_buffer += '"';
-        m_buffer += object_type_as_string(object);
-        m_buffer += '"';
-        m_buffer += ',';
+        add_option(buf, options().type);
+        buf += '"';
+        buf += object_type_as_string(object);
+        buf += '"';
+        buf += ',';
     }
 
     if (!options().id.empty()) {
-        add_option(options().id);
-        m_buffer += std::to_string(object.type() == osmium::item_type::area ? osmium::area_id_to_object_id(object.id()) : object.id());
-        m_buffer += ',';
+        add_option(buf, options().id);
+        buf += std::to_string(object.type() == osmium::item_type::area ? osmium::area_id_to_object_id(object.id()) : object.id());
+        buf += ',';
     }
 
     if (!options().version.empty()) {
-        add_option(options().version);
-        m_buffer += std::to_string(object.version());
-        m_buffer += ',';
+        add_option(buf, options().version);
+        buf += std::to_string(object.version());
+        buf += ',';
     }
 
     if (!options().changeset.empty()) {
-        add_option(options().changeset);
-        m_buffer += std::to_string(object.changeset());
-        m_buffer += ',';
+        add_option(buf, options().changeset);
+        buf += std::to_string(object.changeset());
+        buf += ',';
     }
 
     if (!options().uid.empty()) {
-        add_option(options().uid);
-        m_buffer += std::to_string(object.uid());
-        m_buffer += ',';
+        add_option(buf, options().uid);
+        buf += std::to_string(object.uid());
+        buf += ',';
     }
 
     if (!options().user.empty()) {
-        add_option(options().user);
-        append_json_string(m_buffer, object.user());
-        m_buffer += ',';
+        add_option(buf, options().user);
+        append_json_string(buf, object.user());
+        buf += ',';
     }
 
     if (!options().timestamp.empty()) {
-        add_option(options().timestamp);
-        m_buffer += std::to_string(object.timestamp().seconds_since_epoch());
-        m_buffer += ',';
+        add_option(buf, options().timestamp);
+        buf += std::to_string(object.timestamp().seconds_since_epoch());
+        buf += ',';
     }
 
     if (!options().way_nodes.empty() && object.type() == osmium::item_type::way) {
-        add_option(options().way_nodes);
-        m_buffer += '[';
+        add_option(buf, options().way_nodes);
+        buf += '[';
         for (const auto& nr : static_cast<const osmium::Way&>(object).nodes()) {
-            m_buffer += std::to_string(nr.ref());
-            m_buffer += ',';
+            buf += std::to_string(nr.ref());
+            buf += ',';
         }
 
-        if (m_buffer.back() == ',') {
-            m_buffer.back() = ']';
+        if (buf.back() == ',') {
+            buf.back() = ']';
         } else {
-            m_buffer += ']';
+            buf += ']';
         }
-        m_buffer += ',';
+        buf += ',';
+    }
+}
+
+bool ExportFormatJSON::add_properties(std::string& buf, const osmium::OSMObject& object) const {
+    buf += R"(,"properties":{)";
+
+    add_attributes(buf, object);
+
+    const bool has_tags = add_tags(object, [&](const osmium::Tag& tag) {
+        append_json_string(buf, tag.key());
+        buf += ':';
+        append_json_string(buf, tag.value());
+        buf += ',';
+    });
+
+    if (!has_tags && !options().keep_untagged) {
+        return false;
+    }
+
+    if (buf.back() == ',') {
+        buf.back() = '}'; // end properties
+    } else {
+        buf += '}'; // end properties
+    }
+    buf += '}'; // end feature
+    return true;
+}
+
+void ExportFormatJSON::commit_feature() {
+    m_committed_size = m_buffer.size();
+    ++m_count;
+
+    if (m_buffer.size() > flush_buffer_size) {
+        flush_to_output();
     }
 }
 
 void ExportFormatJSON::finish_feature(const osmium::OSMObject& object) {
-    m_buffer += R"(,"properties":{)";
-
-    add_attributes(object);
-
-    const bool has_tags = add_tags(object, [&](const osmium::Tag& tag) {
-        append_json_string(m_buffer, tag.key());
-        m_buffer += ':';
-        append_json_string(m_buffer, tag.value());
-        m_buffer += ',';
-    });
-
-    if (has_tags || options().keep_untagged) {
-        if (m_buffer.back() == ',') {
-            m_buffer.back() = '}'; // end properties
-        } else {
-            m_buffer += '}'; // end properties
-        }
-        m_buffer += '}'; // end feature
-
-        m_committed_size = m_buffer.size();
-        ++m_count;
-
-        if (m_buffer.size() > flush_buffer_size) {
-            flush_to_output();
-        }
+    if (add_properties(m_buffer, object)) {
+        commit_feature();
     }
 }
 
@@ -208,75 +219,86 @@ void append_coordinate(std::string* buffer, int32_t coord) {
 
 } // anonymous namespace
 
-void ExportFormatJSON::create_coordinate(const osmium::Location& location) {
+void ExportFormatJSON::create_coordinate(std::string& buf, const osmium::Location& location) {
     if (!location.valid()) {
         throw osmium::invalid_location{"invalid location"};
     }
-    m_buffer += '[';
-    append_coordinate(&m_buffer, location.x());
-    m_buffer += ',';
-    append_coordinate(&m_buffer, location.y());
-    m_buffer += ']';
+    buf += '[';
+    append_coordinate(&buf, location.x());
+    buf += ',';
+    append_coordinate(&buf, location.y());
+    buf += ']';
 }
 
-void ExportFormatJSON::create_coordinate_list(const osmium::NodeRefList& nrl) {
-    m_buffer += '[';
+void ExportFormatJSON::create_coordinate_list(std::string& buf, const osmium::NodeRefList& nrl) {
+    buf += '[';
     for (auto const &nr : nrl) {
-        create_coordinate(nr.location());
-        m_buffer += ',';
+        create_coordinate(buf, nr.location());
+        buf += ',';
     }
 
-    if (m_buffer.back() == ',') {
-        m_buffer.back() = ']';
+    if (buf.back() == ',') {
+        buf.back() = ']';
     } else {
-        m_buffer += ']';
+        buf += ']';
     }
 }
 
-void ExportFormatJSON::create_point(const osmium::Node& node) {
-    m_buffer += R"(,"geometry":{"type":"Point","coordinates":)";
-    create_coordinate(node.location());
-    m_buffer += '}';
+void ExportFormatJSON::create_point(std::string& buf, const osmium::Node& node) {
+    buf += R"(,"geometry":{"type":"Point","coordinates":)";
+    create_coordinate(buf, node.location());
+    buf += '}';
 }
 
-void ExportFormatJSON::create_linestring(const osmium::Way& way) {
-    m_buffer += R"(,"geometry":{"type":"LineString","coordinates":)";
-    create_coordinate_list(way.nodes());
-    m_buffer += '}';
+void ExportFormatJSON::create_linestring(std::string& buf, const osmium::Way& way) {
+    buf += R"(,"geometry":{"type":"LineString","coordinates":)";
+    create_coordinate_list(buf, way.nodes());
+    buf += '}';
 }
 
-void ExportFormatJSON::create_multipolygon(const osmium::Area& area) {
-    m_buffer += R"(,"geometry":{"type":"MultiPolygon","coordinates":)";
-    m_buffer += '[';
+void ExportFormatJSON::create_multipolygon(std::string& buf, const osmium::Area& area) {
+    buf += R"(,"geometry":{"type":"MultiPolygon","coordinates":)";
+    buf += '[';
     for (const auto &outer_ring : area.outer_rings()) {
-        m_buffer += '[';
-        create_coordinate_list(outer_ring);
+        buf += '[';
+        create_coordinate_list(buf, outer_ring);
         for (const auto &inner_ring : area.inner_rings(outer_ring)) {
-            m_buffer += ",";
-            create_coordinate_list(inner_ring);
+            buf += ",";
+            create_coordinate_list(buf, inner_ring);
         }
-        m_buffer += "],";
+        buf += "],";
     }
-    m_buffer.pop_back(); // remove trailing comma
-    m_buffer += "]}";
+    buf.pop_back(); // remove trailing comma
+    buf += "]}";
 }
 
 void ExportFormatJSON::node(const osmium::Node& node) {
     start_feature("n", node.id());
-    create_point(node);
+    create_point(m_buffer, node);
     finish_feature(node);
 }
 
 void ExportFormatJSON::way(const osmium::Way& way) {
     start_feature("w", way.id());
-    create_linestring(way);
+    create_linestring(m_buffer, way);
     finish_feature(way);
 }
 
 void ExportFormatJSON::area(const osmium::Area& area) {
     start_feature("a", area.id());
-    create_multipolygon(area);
+    create_multipolygon(m_buffer, area);
     finish_feature(area);
+}
+
+bool ExportFormatJSON::prepare_area(const osmium::Area& area, std::string& out) const {
+    create_multipolygon(out, area);
+    return add_properties(out, area);
+}
+
+void ExportFormatJSON::write_prepared_area(osmium::object_id_type id, const std::string& text) {
+    start_feature("a", id);
+    m_buffer += text;
+    commit_feature();
 }
 
 void ExportFormatJSON::rollback_uncomitted() {
