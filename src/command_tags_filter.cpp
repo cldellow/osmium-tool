@@ -33,13 +33,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <osmium/memory/buffer.hpp>
 #include <osmium/osm.hpp>
 #include <osmium/tags/taglist.hpp>
+#include <osmium/thread/pool.hpp>
 #include <osmium/util/progress_bar.hpp>
 #include <osmium/util/verbose_output.hpp>
 
 #include <boost/program_options.hpp>
 
 #include <cstring>
+#include <deque>
 #include <fstream>
+#include <future>
 #include <string>
 #include <utility>
 #include <vector>
@@ -189,6 +192,64 @@ osmium::osm_entity_bits::type CommandTagsFilter::get_needed_types() const {
     return types;
 }
 
+namespace {
+
+struct matched_buffer {
+    osmium::memory::Buffer buffer;
+    std::vector<bool> matches; // one per object, in buffer order
+};
+
+/**
+ * Read all buffers from reader, run match on each of their objects in the
+ * thread pool, and call func with each buffer and its matches, in the order
+ * read. Matching tags is most of the work of a pass that doesn't copy
+ * anything, and the thread reading the input would otherwise do all of it.
+ */
+template <typename TMatch, typename TFunc>
+void match_in_pool(osmium::io::Reader& reader, const TMatch& match, TFunc&& func) {
+    auto& pool = osmium::thread::Pool::default_instance();
+    const auto max_pending = 2 * static_cast<std::size_t>(pool.num_threads()) + 2;
+
+    struct pending_type {
+        std::deque<std::future<matched_buffer>> futures;
+        pending_type() = default;
+        pending_type(const pending_type&) = delete;
+        pending_type& operator=(const pending_type&) = delete;
+        pending_type(pending_type&&) = delete;
+        pending_type& operator=(pending_type&&) = delete;
+        // Tasks use match, so wait for them before it goes away.
+        ~pending_type() noexcept {
+            for (auto& future : futures) {
+                future.wait();
+            }
+        }
+    } pending;
+
+    const auto take_oldest = [&]() {
+        matched_buffer result = pending.futures.front().get();
+        pending.futures.pop_front();
+        func(result);
+    };
+
+    while (osmium::memory::Buffer buffer = reader.read()) {
+        pending.futures.push_back(pool.submit([buffer = std::move(buffer), &match]() mutable {
+            matched_buffer result{std::move(buffer), {}};
+            for (const auto& object : result.buffer.select<osmium::OSMObject>()) {
+                result.matches.push_back(match(object));
+            }
+            return result;
+        }));
+        while (pending.futures.size() > max_pending) {
+            take_oldest();
+        }
+    }
+    while (!pending.futures.empty()) {
+        take_oldest();
+    }
+}
+
+} // anonymous namespace
+
 void CommandTagsFilter::add_nodes(const osmium::Way& way) {
     for (const auto& nr : way.nodes()) {
         m_referenced_ids(osmium::item_type::node).set(nr.positive_ref());
@@ -314,16 +375,26 @@ void CommandTagsFilter::find_nodes_in_ways() {
 
     ++m_count_passes;
     osmium::io::Reader reader{m_input_file, osmium::osm_entity_bits::way};
-    while (osmium::memory::Buffer buffer = reader.read()) {
-        for (const auto& way : buffer.select<osmium::Way>()) {
-            if (matches_way(way) != m_invert_match) {
+    const auto match = [this](const osmium::OSMObject& object) {
+        return object.type() == osmium::item_type::way &&
+               matches_way(static_cast<const osmium::Way&>(object)) != m_invert_match;
+    };
+    match_in_pool(reader, match, [this](const matched_buffer& result) {
+        auto matches = result.matches.cbegin();
+        for (const auto& object : result.buffer.select<osmium::OSMObject>()) {
+            const bool matched = *matches++;
+            if (object.type() != osmium::item_type::way) {
+                continue;
+            }
+            const auto& way = static_cast<const osmium::Way&>(object);
+            if (matched) {
                 m_matching_ids(osmium::item_type::way).set(way.positive_id());
                 add_nodes(way);
             } else if (m_referenced_ids(osmium::item_type::way).get(way.positive_id())) {
                 add_nodes(way);
             }
         }
-    }
+    });
     reader.close();
 }
 
